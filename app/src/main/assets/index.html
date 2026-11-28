@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>Interval stopwatch</title>
+<style>
+:root{--bg:#eef3f7;--surface:#fff;--ink:#12202b;--muted:#566774;--line:#c9d6df;--accent:#0b7f87;--on:#fff;--flash:#f5a623;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e1923;--surface:#162532;--ink:#e8f0f5;--muted:#9bb0bf;--line:#2a3e4d;--accent:#4fd1c5;--on:#06222a;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0e1923;--surface:#162532;--ink:#e8f0f5;--muted:#9bb0bf;--line:#2a3e4d;--accent:#4fd1c5;--on:#06222a;color-scheme:dark}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;min-height:100%;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
+main{max-width:440px;margin:0 auto;padding:20px 20px 28px;display:flex;flex-direction:column;gap:22px}
+h1{font-size:1.05rem;font-weight:600;margin:0;color:var(--muted)}
+.time{font-size:clamp(3.2rem,19vw,5.2rem);font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.02em;line-height:1;text-align:center;margin-top:8px}
+.time small{font-size:.45em;font-weight:600;color:var(--muted)}
+.bar{height:14px;border-radius:7px;background:var(--line);overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--accent);border-radius:7px}
+.bar.flash i{background:var(--flash)}
+.info{display:flex;justify-content:space-between;color:var(--muted);font-size:.95rem;margin-top:-10px}
+.row{display:flex;gap:12px}
+button{font:inherit;touch-action:manipulation;user-select:none;-webkit-user-select:none;cursor:pointer;border-radius:14px;border:1.5px solid var(--line);background:var(--surface);color:var(--ink);min-height:52px;padding:0 16px}
+button:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.go{flex:2;min-height:64px;font-size:1.25rem;font-weight:700;background:var(--accent);border-color:var(--accent);color:var(--on)}
+.reset{flex:1;min-height:64px;font-size:1.05rem}
+.panel{background:var(--surface);border:1.5px solid var(--line);border-radius:18px;padding:16px;display:flex;flex-direction:column;gap:14px}
+.panel label{font-weight:600}
+.step{display:flex;align-items:center;gap:10px}
+.step button{width:52px;padding:0;font-size:1.4rem}
+.step input{flex:1;min-width:0;height:52px;text-align:center;font:inherit;font-size:1.4rem;font-weight:700;font-variant-numeric:tabular-nums;border-radius:14px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink)}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chips button{min-height:44px;padding:0 14px;border-radius:22px}
+.chips button.on{background:var(--accent);border-color:var(--accent);color:var(--on)}
+.snd{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.snd label{display:flex;align-items:center;gap:10px;font-weight:600}
+.snd input{width:24px;height:24px;accent-color:var(--accent)}
+.note{color:var(--muted);font-size:.85rem;margin:0}
+.file{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.file .note{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (prefers-reduced-motion:no-preference){.bar i{transition:width .06s linear}}
+</style>
+</head>
+<body>
+<main>
+  <h1>Interval stopwatch</h1>
+  <div class="time" id="time" aria-live="off">00:00<small>.0</small></div>
+  <div class="bar" id="bar"><i id="fill"></i></div>
+  <div class="info"><span id="next"></span><span id="count">Beeps: 0</span></div>
+  <div class="row">
+    <button class="go" id="go">Start</button>
+    <button class="reset" id="reset">Reset</button>
+  </div>
+  <section class="panel">
+    <label for="sec">Beep every (seconds)</label>
+    <div class="step">
+      <button id="minus" aria-label="Decrease seconds">−</button>
+      <input id="sec" type="number" inputmode="numeric" min="1" max="3600" value="10">
+      <button id="plus" aria-label="Increase seconds">+</button>
+    </div>
+    <div class="chips" id="chips"></div>
+    <div class="snd">
+      <label><input type="checkbox" id="sound" checked> Sound</label>
+      <button id="test">Test sound</button>
+      <button id="stopsnd" hidden>Stop sound</button>
+    </div>
+    <div class="file">
+      <button id="pick">Choose mp3</button>
+      <span id="fname" class="note">Default beep</span>
+      <button id="clear" hidden>Use default</button>
+      <input type="file" id="file" accept="audio/*,.mp3" hidden>
+    </div>
+    <p class="note">Keep this screen open while timing. If you hear nothing, raise the volume and turn off silent mode. A chosen sound is cut off after <span id="cap">5</span> seconds and is not saved: pick it again after reopening the page.</p>
+  </section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const MAX_SOUND_SECONDS=5; // a custom sound is cut off after this many seconds
+let elapsed=0,startAt=0,running=false,timer=null,lastIdx=0,beeps=0,ctx=null,wake=null,interval=10,custom=null,playing=null;
+
+function audio(){try{if(!ctx){const A=window.AudioContext||window.webkitAudioContext;if(A)ctx=new A()}if(ctx&&ctx.state==="suspended")ctx.resume()}catch(e){}}
+// Custom sound: plays the uploaded file, but never longer than MAX_SOUND_SECONDS
+function playCustom(){
+  stopSound();
+  const s=ctx.createBufferSource();
+  s.buffer=custom;s.connect(ctx.destination);
+  s.onended=()=>{if(playing===s)stopSound()};
+  playing=s;$("stopsnd").hidden=false;
+  s.start();
+  s.stop(ctx.currentTime+MAX_SOUND_SECONDS);
+}
+function stopSound(){
+  try{if(playing){const s=playing;playing=null;s.onended=null;s.stop()}}catch(e){}
+  $("stopsnd").hidden=true;
+}
+function tone(){
+  if(!$("sound").checked)return;
+  try{
+    if(ctx&&custom)playCustom();
+    else if(ctx){const t=ctx.currentTime,o=ctx.createOscillator(),g=ctx.createGain();
+      o.type="sine";o.frequency.value=880;
+      g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(0.7,t+0.01);g.gain.exponentialRampToValueAtTime(0.0001,t+0.4);
+      o.connect(g);g.connect(ctx.destination);o.start(t);o.stop(t+0.45)}
+    if(navigator.vibrate)navigator.vibrate(200);
+  }catch(e){}
+}
+const now=()=>elapsed+(running?performance.now()-startAt:0);
+const p2=n=>String(n).padStart(2,"0");
+function fmt(ms){
+  const t=Math.floor(ms/100)%10,s=Math.floor(ms/1000)%60,m=Math.floor(ms/60000)%60,h=Math.floor(ms/3600000);
+  return (h?h+":"+p2(m):p2(m))+":"+p2(s)+"<small>."+t+"</small>";
+}
+function render(){
+  const ms=now(),iv=interval*1000,into=ms%iv;
+  $("time").innerHTML=fmt(ms);
+  $("fill").style.width=(into/iv*100)+"%";
+  $("next").textContent=running?"Next beep in "+Math.ceil((iv-into)/1000)+" s":"Beeps every "+interval+" s";
+  $("count").textContent="Beeps: "+beeps;
+}
+function tick(){
+  const idx=Math.floor(now()/(interval*1000));
+  if(idx>lastIdx){lastIdx=idx;beeps++;tone();const b=$("bar");b.classList.add("flash");setTimeout(()=>b.classList.remove("flash"),300)}
+  render();
+}
+async function lock(){try{if(navigator.wakeLock&&running)wake=await navigator.wakeLock.request("screen")}catch(e){}}
+function unlock(){try{if(wake){wake.release();wake=null}}catch(e){}}
+function start(){audio();running=true;startAt=performance.now();timer=setInterval(tick,50);$("go").textContent="Pause";lock();tick()}
+function pause(){stopSound();elapsed=now();running=false;clearInterval(timer);$("go").textContent=elapsed?"Resume":"Start";unlock();render()}
+function reset(){stopSound();running=false;clearInterval(timer);elapsed=0;lastIdx=0;beeps=0;$("go").textContent="Start";unlock();render()}
+function setInterval_(v){
+  interval=Math.max(1,Math.min(3600,v));
+  $("sec").value=interval;
+  lastIdx=Math.floor(now()/(interval*1000));
+  document.querySelectorAll("#chips button").forEach(b=>b.classList.toggle("on",+b.dataset.v===interval));
+  render();
+}
+[5,10,15,30,60].forEach(v=>{const b=document.createElement("button");b.textContent=v+" s";b.dataset.v=v;b.onclick=()=>setInterval_(v);$("chips").appendChild(b)});
+$("go").onclick=()=>running?pause():start();
+$("reset").onclick=reset;
+$("minus").onclick=()=>setInterval_(interval-1);
+$("plus").onclick=()=>setInterval_(interval+1);
+$("sec").oninput=e=>{const v=parseInt(e.target.value,10);if(v>=1)setInterval_(v)};
+$("sec").onblur=()=>{$("sec").value=interval};
+$("test").onclick=()=>{audio();tone()};
+$("cap").textContent=MAX_SOUND_SECONDS;
+$("stopsnd").onclick=stopSound;
+$("sound").onchange=()=>{if(!$("sound").checked)stopSound()};
+$("pick").onclick=()=>$("file").click();
+$("file").onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;
+  audio();
+  try{custom=await ctx.decodeAudioData(await f.arrayBuffer());$("fname").textContent=f.name;$("clear").hidden=false;tone()}
+  catch(err){custom=null;$("clear").hidden=true;$("fname").textContent="Could not read this file. Try another mp3."}
+  e.target.value="";
+};
+$("clear").onclick=()=>{stopSound();custom=null;$("fname").textContent="Default beep";$("clear").hidden=true};
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&running)lock()});
+setInterval_(interval);
+</script>
+</body>
+</html>
